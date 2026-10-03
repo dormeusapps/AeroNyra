@@ -79,11 +79,10 @@ enum TermsContent {
         // 5 — Filtering. Matches the built filter (receive drop, send block,
         // one switch, text only).
         TermsPage(
-            title: "Filtered words never reach you.",
+            title: "Filtered words, on by default.",
             paragraphs: [
-                "AeroNyra checks text messages on your phone against a word list and any words you add. A message you receive with a filtered word is dropped: it is never shown, stored or notified, and turning the filter off later won't bring it back.",
-                "A message you write with a filtered word isn't sent.",
-                "The filter is on unless you turn it off in Settings › Safety & Support › Content filter, where you can also add your own words. It checks text only, not photos, videos or voice notes.",
+                "AeroNyra checks text messages on your phone against a word list and any words you add. When the filter is on, a message you receive with a filtered word is dropped and never shown, stored or notified, and a message you write with one isn't sent.",
+                "The filter is on by default. You can turn it off or add your own words in Settings › Safety & Support › Content filter. Turning it off doesn't bring back messages it already dropped. It checks text only, not photos, videos or voice notes.",
             ],
             agreeLabel: "I agree"
         ),
