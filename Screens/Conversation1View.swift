@@ -180,12 +180,9 @@ struct StreamView: View {
     /// bookkeeping (`markInboundRead`) and selection deletes still operate on
     /// the full set, so a reported message can't strand the app badge.
     private var visibleMessages: [Message] {
-        sortedMessages.filter {
-            !ReportedMessages.contains($0.id, in: reportedMessageIDs)
-                && !ContentFilter.hidesStoredText($0.content, isOutbound: $0.isOutbound,
-                                                  enabled: contentFilterEnabled,
-                                                  userWords: contentFilterWords)
-        }
+        ChatVisibility.visible(sortedMessages, reportedIDs: reportedMessageIDs,
+                               filterEnabled: contentFilterEnabled,
+                               filterWords: contentFilterWords)
     }
     private var tier: Stillwater.Presence {
         presence.isReachable(peer.publicKeyData) ? .near : .gone
