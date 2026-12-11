@@ -1934,7 +1934,8 @@ private struct ChatsRootView: View {
                          onOpen: { peer in path = [peer] },
                          onToggleSidebar: {
                              withAnimation(.easeInOut(duration: 0.25)) { sidebarCollapsed.toggle() }
-                         })
+                         },
+                         closeChatThen: closeChatThen)
                     .frame(width: sidebarCollapsed ? 96 : 280)
                     .overlay(alignment: .trailing) {
                         Rectangle()
@@ -1971,7 +1972,42 @@ private struct ChatsRootView: View {
         // the deleted-row-under-a-mounted-view hazard. Re-checked on every
         // path change until it is out.
         .onChange(of: removal?.request) { _, _ in removeDiscardedContactIfClear() }
-        .onChange(of: path) { _, _ in removeDiscardedContactIfClear() }
+        .onChange(of: path) { _, _ in
+            removeDiscardedContactIfClear()
+            runPendingRowActionIfClear()
+        }
+    }
+
+    /// A sidebar Clear History / Remove Contact waiting for its open chat to
+    /// close (same rule as the SAS removal above: never delete rows under a
+    /// mounted chat). At most one; it runs exactly once, then clears.
+    private struct PendingRowAction {
+        let key: Data
+        let action: () -> Void
+    }
+    @State private var pendingRowAction: PendingRowAction?
+
+    /// HomeView (sidebar) hands a confirmed Clear/Remove here. If that
+    /// contact's chat is open, close it first and run the action once it is
+    /// out of the path; otherwise run it now. A second one while one is
+    /// waiting is refused, not queued.
+    private func closeChatThen(_ key: Data, _ action: @escaping () -> Void) {
+        guard pendingRowAction == nil else { return }
+        if RowMenuGate.mustCloseFirst(rowKey: key, pathKeys: path.map(\.publicKeyData)) {
+            pendingRowAction = PendingRowAction(key: key, action: action)
+            path = []
+        } else {
+            action()
+        }
+    }
+
+    private func runPendingRowActionIfClear() {
+        guard let pending = pendingRowAction,
+              !path.contains(where: { $0.publicKeyData == pending.key }) else { return }
+        pendingRowAction = nil
+        // The contact may be gone by now (removed elsewhere): then do nothing.
+        guard peer(for: pending.key) != nil else { return }
+        pending.action()
     }
 
     private func removeDiscardedContactIfClear() {

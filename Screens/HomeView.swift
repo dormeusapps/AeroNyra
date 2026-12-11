@@ -58,8 +58,8 @@ struct HomeView: View {
     @State private var reportPeer: Peer?
 
     /// The chat open beside this list (wide sidebar), by contact key; nil in
-    /// today's single-column app. That row loses Clear History / Remove
-    /// Contact, and a confirm pending for it is dropped (RowMenuGate).
+    /// today's single-column app. Its row reads as selected to VoiceOver (no
+    /// visual highlight), and Clear / Remove on it close the chat first.
     var openPeerKey: Data? = nil
 
     /// How the list draws. `.full` is today's Home (the compact app, and the
@@ -74,16 +74,23 @@ struct HomeView: View {
     /// Sidebar and rail only: collapse the sidebar to the badge rail, or
     /// expand the rail back (the caller owns the state).
     var onToggleSidebar: (() -> Void)? = nil
+    /// Wide layout only: run a confirmed Clear History / Remove Contact,
+    /// closing that contact's chat first if it is the one open beside the
+    /// list (the caller owns the path; RowMenuGate.mustCloseFirst). nil
+    /// (today's app): the action runs at once, exactly as before.
+    var closeChatThen: ((Data, @escaping () -> Void) -> Void)? = nil
 
     /// Explicit so the wide layout can pass the three inputs above (the
     /// synthesized memberwise init is not reachable with private state).
     /// `HomeView()` is today's Home, unchanged.
     init(openPeerKey: Data? = nil, layout: Layout = .full, onOpen: ((Peer) -> Void)? = nil,
-         onToggleSidebar: (() -> Void)? = nil) {
+         onToggleSidebar: (() -> Void)? = nil,
+         closeChatThen: ((Data, @escaping () -> Void) -> Void)? = nil) {
         self.openPeerKey = openPeerKey
         self.layout = layout
         self.onOpen = onOpen
         self.onToggleSidebar = onToggleSidebar
+        self.closeChatThen = closeChatThen
     }
 
     /// Your local display name (Settings) — greets you on the surface line.
@@ -186,7 +193,7 @@ struct HomeView: View {
             titleVisibility: .visible,
             presenting: peerPendingRemoval
         ) { peer in
-            Button("Remove", role: .destructive) { removeContact(peer) }
+            Button("Remove", role: .destructive) { closingChatIfOpen(peer) { removeContact(peer) } }
             Button("Cancel", role: .cancel) {}
         } message: { peer in
             // A reported chat is the user's evidence (Guideline 1.2): say so.
@@ -203,20 +210,12 @@ struct HomeView: View {
             titleVisibility: .visible,
             presenting: peerPendingClear
         ) { peer in
-            Button("Clear History", role: .destructive) { clearHistory(for: peer) }
+            Button("Clear History", role: .destructive) { closingChatIfOpen(peer) { clearHistory(for: peer) } }
             Button("Cancel", role: .cancel) {}
         } message: { peer in
             Text(ChatActions.evidenceWarning(name: displayName(for: peer)))
         }
         .blockConfirmations($blockRequest, pairing: pairing)
-        .onChange(of: openPeerKey) { _, key in
-            if RowMenuGate.dropsPending(pendingKey: peerPendingClear?.publicKeyData, openKey: key) {
-                peerPendingClear = nil
-            }
-            if RowMenuGate.dropsPending(pendingKey: peerPendingRemoval?.publicKeyData, openKey: key) {
-                peerPendingRemoval = nil
-            }
-        }
         .sheet(item: $reportPeer) { peer in
             ReportFlowView(peer: peer, message: nil)
         }
@@ -368,13 +367,11 @@ struct HomeView: View {
         // "Clear History" — the contact (and its verification
         // state) survives; only the conversation goes. On a
         // reported chat, the evidence warning first.
-        if RowMenuGate.allowsDestructive(rowKey: peer.publicKeyData, openKey: openPeerKey) {
-            Button("Clear History", role: .destructive) {
-                if ChatActions.warnsBeforeDeleting(safety(for: peer)) {
-                    peerPendingClear = peer
-                } else {
-                    clearHistory(for: peer)
-                }
+        Button("Clear History", role: .destructive) {
+            if ChatActions.warnsBeforeDeleting(safety(for: peer)) {
+                peerPendingClear = peer
+            } else {
+                closingChatIfOpen(peer) { clearHistory(for: peer) }
             }
         }
         // "Remove Contact" — peer + conversation + crypto
@@ -384,11 +381,22 @@ struct HomeView: View {
         // session (re-pairing an enrolled contact is a
         // no-op). Unblock first, then remove. A REPORTED
         // chat can be removed (never unblocked anyway).
-        if safety(for: peer) != .blocked,
-           RowMenuGate.allowsDestructive(rowKey: peer.publicKeyData, openKey: openPeerKey) {
+        if safety(for: peer) != .blocked {
             Button("Remove Contact", role: .destructive) {
                 peerPendingRemoval = peer
             }
+        }
+    }
+
+    /// Runs a confirmed Clear History / Remove Contact. In the wide layout
+    /// the caller closes the contact's chat first if it is open (so nothing
+    /// is deleted under a mounted chat); otherwise, and in today's app, it
+    /// runs at once. The action itself is today's code, unchanged.
+    private func closingChatIfOpen(_ peer: Peer, _ action: @escaping () -> Void) {
+        if let closeChatThen {
+            closeChatThen(peer.publicKeyData, action)
+        } else {
+            action()
         }
     }
 
