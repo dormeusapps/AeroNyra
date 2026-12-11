@@ -88,6 +88,8 @@ struct HomeView: View {
 
     /// Your local display name (Settings) — greets you on the surface line.
     @AppStorage("aeronyra.displayName") private var myName = ""
+    /// The rail's measured width, for its long-press preview.
+    @State private var railWidth: CGFloat = 96
     @State private var showSettings = false
 
     /// Observe the app-wide accent so Home recolours the instant it changes.
@@ -490,10 +492,13 @@ struct HomeView: View {
                 SettingsView()
             }
         }
-        .padding(.horizontal, 8)
+        .padding(.horizontal, Self.railPadding)
         .padding(.top, 20)
         .padding(.bottom, 18)
         .frame(maxWidth: .infinity)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { new in
+            if new != railWidth { railWidth = new }
+        }
         .id(accentHex)
     }
 
@@ -503,30 +508,20 @@ struct HomeView: View {
         let selected = peer.publicKeyData == openPeerKey
         let unread = unreadCount(for: peer) > 0
         return Button { onOpen?(peer) } label: {
-            VStack(spacing: 6) {
-                ContactBadge(peer: peer, size: 46)
-                    .opacity(marked ? 0.45 : 1)
-                    .overlay(alignment: .topTrailing) {
-                        if unread {
-                            Circle()
-                                .fill(Stillwater.Palette.biolume)
-                                .frame(width: 8, height: 8)
-                        }
-                    }
-                Text(displayName(for: peer))
-                    .stillwaterMono(10, trackingEm: 0.1,
-                                    color: selected ? Stillwater.Palette.foam : Stillwater.Palette.foamDim,
-                                    uppercased: false)
-                    .lineLimit(1)
-            }
-            .padding(.vertical, 10)
-            .frame(width: 80)
-            .background(
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .fill(selected ? Stillwater.Palette.biolume.opacity(0.12) : Color.clear)
-            )
-            .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .contextMenu { rowMenu(for: peer) }
+            railCell(peer, marked: marked, unread: unread)
+                .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .contentShape(.contextMenuPreview,
+                              RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .contextMenu {
+                    rowMenu(for: peer)
+                } preview: {
+                    // An explicit copy of the cell, as wide as the rail's
+                    // actual column inside its padding, so it can't bleed.
+                    railCell(peer, marked: marked, unread: unread,
+                             width: max(0, railWidth - 2 * Self.railPadding))
+                        .background(Stillwater.Palette.water)
+                        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                }
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
@@ -535,23 +530,61 @@ struct HomeView: View {
         .accessibilityActions { rowAccessibilityActions(for: peer) }
     }
 
+    /// A rail cell: badge (with the unread dot) over the name, 80 pt wide.
+    private func railCell(_ peer: Peer, marked: Bool, unread: Bool,
+                          width: CGFloat = 80) -> some View {
+        VStack(spacing: 6) {
+            ContactBadge(peer: peer, size: 46)
+                .opacity(marked ? 0.45 : 1)
+                .overlay(alignment: .topTrailing) {
+                    if unread {
+                        Circle()
+                            .fill(Stillwater.Palette.biolume)
+                            .frame(width: 8, height: 8)
+                    }
+                }
+            Text(displayName(for: peer))
+                .stillwaterMono(10, trackingEm: 0.1,
+                                color: Stillwater.Palette.foamDim,
+                                uppercased: false)
+                .lineLimit(1)
+        }
+        .padding(.vertical, 10)
+        .frame(width: width)
+    }
+
+    /// A sidebar row's width: the 280 pt sidebar less its 14 pt padding each side.
+    private static let sidebarRowWidth: CGFloat = 280 - 2 * 14
+    private static let railPadding: CGFloat = 8
+
     /// One sidebar row: a tap opens the chat beside the list; the menu and
     /// VoiceOver actions are the same as a Home row's. Selection is the open
     /// chat (`openPeerKey`, which the caller derives from its stack's path).
     private func sidebarEntry(_ peer: Peer, presence tier: Stillwater.Presence) -> some View {
         let marked = safety(for: peer).label
         let selected = peer.publicKeyData == openPeerKey
+        let row = SidebarRow(peer: peer,
+                             name: displayName(for: peer),
+                             label: marked ?? sublabel(for: peer, tier: tier),
+                             marked: marked != nil,
+                             tier: tier,
+                             unread: unreadCount(for: peer),
+                             accent: accentHex)
         return Button { onOpen?(peer) } label: {
-            // The menu rides the inner cell, as on a Home row.
-            SidebarRow(peer: peer,
-                       name: displayName(for: peer),
-                       label: marked ?? sublabel(for: peer, tier: tier),
-                       marked: marked != nil,
-                       tier: tier,
-                       selected: selected,
-                       unread: unreadCount(for: peer),
-                       accent: accentHex)
-                .contextMenu { rowMenu(for: peer) }
+            // The menu rides the inner cell, as on a Home row. The lifted
+            // preview is an explicit copy of the row pinned to the sidebar's
+            // row width, so it can never spread over the divider into the chat.
+            row
+                .contentShape(.contextMenuPreview,
+                              RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .contextMenu {
+                    rowMenu(for: peer)
+                } preview: {
+                    row
+                        .frame(width: Self.sidebarRowWidth)
+                        .background(Stillwater.Palette.water)
+                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                }
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])
@@ -836,7 +869,6 @@ private struct SidebarRow: View {
     let label: String
     let marked: Bool
     let tier: Stillwater.Presence
-    let selected: Bool
     let unread: Int
     let accent: Int
 
@@ -859,7 +891,7 @@ private struct SidebarRow: View {
                     if let latest {
                         Text(Self.stamp(latest.timestamp))
                             .stillwaterMono(9, trackingEm: 0.1,
-                                            color: selected ? Stillwater.Palette.biolume : Stillwater.Palette.mist)
+                                            color: Stillwater.Palette.mist)
                     }
                 }
                 if let latest, let preview = Self.preview(latest) {
@@ -880,10 +912,6 @@ private struct SidebarRow: View {
         }
         .padding(.vertical, 11)
         .padding(.horizontal, 10)
-        .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(selected ? Stillwater.Palette.biolume.opacity(0.12) : Color.clear)
-        )
         .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
