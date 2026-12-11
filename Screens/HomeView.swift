@@ -141,35 +141,7 @@ struct HomeView: View {
             .ignoresSafeArea()
             .allowsHitTesting(false)
 
-            VStack(spacing: 0) {
-                ScrollView(showsIndicators: false) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        wordmark
-                            .padding(.bottom, 18)
-
-                        statusLine
-
-                        surface
-                            .padding(.top, 22)
-                            .padding(.bottom, 26)
-
-                        ForEach(activeZones, id: \.title) { z in
-                            zone(z)
-                        }
-                    }
-                    .padding(.horizontal, 26)
-                    .padding(.top, 12)
-                    .padding(.bottom, 24)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .id(accentHex)
-                }
-
-                // Pinned to the bottom — the peer list scrolls above it, this stays put.
-                pairingEntry
-                    .padding(.horizontal, 26)
-                    .padding(.top, 14)
-                    .padding(.bottom, 30)
-            }
+            fullColumn
         }
         .background(Stillwater.Palette.abyss)
         .sheet(isPresented: $showPairing) {
@@ -217,6 +189,41 @@ struct HomeView: View {
         }
         .sheet(item: $reportPeer) { peer in
             ReportFlowView(peer: peer, message: nil)
+        }
+    }
+
+    // ─────────────────────────────────────────────────────────────
+    // MARK: Today's Home column
+    // ─────────────────────────────────────────────────────────────
+    private var fullColumn: some View {
+        VStack(spacing: 0) {
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 0) {
+                    wordmark
+                        .padding(.bottom, 18)
+
+                    statusLine
+
+                    surface
+                        .padding(.top, 22)
+                        .padding(.bottom, 26)
+
+                    ForEach(activeZones, id: \.title) { z in
+                        zone(z)
+                    }
+                }
+                .padding(.horizontal, 26)
+                .padding(.top, 12)
+                .padding(.bottom, 24)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .id(accentHex)
+            }
+
+            // Pinned to the bottom — the peer list scrolls above it, this stays put.
+            pairingEntry
+                .padding(.horizontal, 26)
+                .padding(.top, 14)
+                .padding(.bottom, 30)
         }
     }
 
@@ -302,49 +309,58 @@ struct HomeView: View {
                     // The menu rides the INNER cell — on the NavigationLink
                     // itself the link swallows the long-press and no menu shows.
                     peerRow(peer, presence: z.presence)
-                        .contextMenu {
-                            // Guideline 1.2: Block / Unblock / Report (ChatActions.row).
-                            ForEach(ChatActions.row(safety(for: peer)), id: \.self) { action in
-                                Button(actionLabel(action), role: action == .block ? .destructive : nil) {
-                                    requestBlockAction(action, for: peer)
-                                }
-                            }
-                            // "Clear History" — the contact (and its verification
-                            // state) survives; only the conversation goes. On a
-                            // reported chat, the evidence warning first.
-                            if RowMenuGate.allowsDestructive(rowKey: peer.publicKeyData, openKey: openPeerKey) {
-                                Button("Clear History", role: .destructive) {
-                                    if ChatActions.warnsBeforeDeleting(safety(for: peer)) {
-                                        peerPendingClear = peer
-                                    } else {
-                                        clearHistory(for: peer)
-                                    }
-                                }
-                            }
-                            // "Remove Contact" — peer + conversation + crypto
-                            // trust all go, behind a confirm dialog. Not on a
-                            // BLOCKED chat: removal deletes the session, and a
-                            // later Unblock would re-enroll a contact with no
-                            // session (re-pairing an enrolled contact is a
-                            // no-op). Unblock first, then remove. A REPORTED
-                            // chat can be removed (never unblocked anyway).
-                            if safety(for: peer) != .blocked,
-                               RowMenuGate.allowsDestructive(rowKey: peer.publicKeyData, openKey: openPeerKey) {
-                                Button("Remove Contact", role: .destructive) {
-                                    peerPendingRemoval = peer
-                                }
-                            }
-                        }
+                        .contextMenu { rowMenu(for: peer) }
                 }
                 .buttonStyle(.plain)
-                .accessibilityActions {
-                    ForEach(ChatActions.row(safety(for: peer)), id: \.self) { action in
-                        Button(actionLabel(action)) { requestBlockAction(action, for: peer) }
-                    }
-                }
+                .accessibilityActions { rowAccessibilityActions(for: peer) }
             }
         }
         .padding(.bottom, 14)
+    }
+
+    /// A row's long-press menu: today's Block / Unblock / Report, Clear
+    /// History and Remove Contact, moved here unchanged.
+    @ViewBuilder
+    private func rowMenu(for peer: Peer) -> some View {
+        // Guideline 1.2: Block / Unblock / Report (ChatActions.row).
+        ForEach(ChatActions.row(safety(for: peer)), id: \.self) { action in
+            Button(actionLabel(action), role: action == .block ? .destructive : nil) {
+                requestBlockAction(action, for: peer)
+            }
+        }
+        // "Clear History" — the contact (and its verification
+        // state) survives; only the conversation goes. On a
+        // reported chat, the evidence warning first.
+        if RowMenuGate.allowsDestructive(rowKey: peer.publicKeyData, openKey: openPeerKey) {
+            Button("Clear History", role: .destructive) {
+                if ChatActions.warnsBeforeDeleting(safety(for: peer)) {
+                    peerPendingClear = peer
+                } else {
+                    clearHistory(for: peer)
+                }
+            }
+        }
+        // "Remove Contact" — peer + conversation + crypto
+        // trust all go, behind a confirm dialog. Not on a
+        // BLOCKED chat: removal deletes the session, and a
+        // later Unblock would re-enroll a contact with no
+        // session (re-pairing an enrolled contact is a
+        // no-op). Unblock first, then remove. A REPORTED
+        // chat can be removed (never unblocked anyway).
+        if safety(for: peer) != .blocked,
+           RowMenuGate.allowsDestructive(rowKey: peer.publicKeyData, openKey: openPeerKey) {
+            Button("Remove Contact", role: .destructive) {
+                peerPendingRemoval = peer
+            }
+        }
+    }
+
+    /// A row's VoiceOver actions, moved here unchanged.
+    @ViewBuilder
+    private func rowAccessibilityActions(for peer: Peer) -> some View {
+        ForEach(ChatActions.row(safety(for: peer)), id: \.self) { action in
+            Button(actionLabel(action)) { requestBlockAction(action, for: peer) }
+        }
     }
 
     private func peerRow(_ peer: Peer, presence tier: Stillwater.Presence) -> some View {
