@@ -35,4 +35,5 @@ post_install do |installer|
       config.build_settings['HEADER_SEARCH_PATHS'] = "$(inherited) #{ffi}"
     end
   end
+  installer.pods_project.targets.each { |t| t.build_configurations.each { |c| c.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '17.0' if c.build_settings['IPHONEOS_DEPLOYMENT_TARGET'].to_f < 15.0 } }
 end
