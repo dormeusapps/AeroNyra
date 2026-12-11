@@ -1907,6 +1907,8 @@ private struct ChatsRootView: View {
     @Environment(ContactRemovalRequest.self) private var removal: ContactRemovalRequest?
     @Environment(\.modelContext) private var modelContext
     @State private var path: [Peer] = []
+    /// Wide layout: the sidebar collapsed to the badge rail. Kept per scene.
+    @SceneStorage("aeronyra.sidebarCollapsed") private var sidebarCollapsed = false
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.verticalSizeClass) private var verticalSizeClass
 
@@ -1928,9 +1930,12 @@ private struct ChatsRootView: View {
                 // Selection is DERIVED from the path (the open chat); a row
                 // tap replaces the path, exactly like the deep link below.
                 HomeView(openPeerKey: path.last?.publicKeyData,
-                         layout: .sidebar,
-                         onOpen: { peer in path = [peer] })
-                    .frame(width: 280)
+                         layout: sidebarCollapsed ? .rail : .sidebar,
+                         onOpen: { peer in path = [peer] },
+                         onToggleSidebar: {
+                             withAnimation(.easeInOut(duration: 0.25)) { sidebarCollapsed.toggle() }
+                         })
+                    .frame(width: sidebarCollapsed ? 96 : 280)
                     .overlay(alignment: .trailing) {
                         Rectangle()
                             .fill(Stillwater.Palette.mist.opacity(0.12))

@@ -65,20 +65,25 @@ struct HomeView: View {
     /// How the list draws. `.full` is today's Home (the compact app, and the
     /// default). `.sidebar` is the wide layout's contact column (Duo open,
     /// iPad): same roster, same order, same menus, only the rows look different.
-    enum Layout { case full, sidebar }
+    enum Layout { case full, sidebar, rail }
     var layout: Layout = .full
     /// Sidebar only: a row tap asks the caller to open that chat beside the
     /// list (the caller sets its stack's path). `.full` rows keep today's
     /// NavigationLink and never read this.
     var onOpen: ((Peer) -> Void)? = nil
+    /// Sidebar and rail only: collapse the sidebar to the badge rail, or
+    /// expand the rail back (the caller owns the state).
+    var onToggleSidebar: (() -> Void)? = nil
 
     /// Explicit so the wide layout can pass the three inputs above (the
     /// synthesized memberwise init is not reachable with private state).
     /// `HomeView()` is today's Home, unchanged.
-    init(openPeerKey: Data? = nil, layout: Layout = .full, onOpen: ((Peer) -> Void)? = nil) {
+    init(openPeerKey: Data? = nil, layout: Layout = .full, onOpen: ((Peer) -> Void)? = nil,
+         onToggleSidebar: (() -> Void)? = nil) {
         self.openPeerKey = openPeerKey
         self.layout = layout
         self.onOpen = onOpen
+        self.onToggleSidebar = onToggleSidebar
     }
 
     /// Your local display name (Settings) — greets you on the surface line.
@@ -163,6 +168,7 @@ struct HomeView: View {
             switch layout {
             case .full: fullColumn
             case .sidebar: sidebarColumn
+            case .rail: railColumn
             }
         }
         .background(Stillwater.Palette.abyss)
@@ -390,8 +396,10 @@ struct HomeView: View {
     // ─────────────────────────────────────────────────────────────
     private var sidebarColumn: some View {
         VStack(alignment: .leading, spacing: 0) {
-            wordmark
-                .padding(.leading, 10)
+            HStack(spacing: 2) {
+                sidebarToggle(collapsed: false)
+                wordmark
+            }
             statusLine
                 .padding(.leading, 10)
                 .padding(.top, 6)
@@ -415,6 +423,109 @@ struct HomeView: View {
         .padding(.top, 22)
         .padding(.bottom, 18)
         .id(accentHex)
+    }
+
+    /// Collapse (sidebar) or expand (rail). 44 pt target.
+    private func sidebarToggle(collapsed: Bool) -> some View {
+        Button { onToggleSidebar?() } label: {
+            Image(systemName: "sidebar.left")
+                .font(.system(size: 15, weight: .regular))
+                .foregroundStyle(Stillwater.Palette.mistDim)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(collapsed ? "Show contacts" : "Collapse contacts")
+    }
+
+    // ─────────────────────────────────────────────────────────────
+    // MARK: The collapsed rail (layout .rail)
+    // ─────────────────────────────────────────────────────────────
+    /// The sidebar collapsed to badges (Duo canvas v2, Open-Rail): same
+    /// roster and order, same menus; "let someone in" and Settings at the foot.
+    private var railColumn: some View {
+        VStack(spacing: 8) {
+            sidebarToggle(collapsed: true)
+
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 8) {
+                    ForEach(activeZones, id: \.title) { z in
+                        ForEach(z.peers, id: \.publicKeyData) { peer in
+                            railEntry(peer)
+                        }
+                    }
+                }
+                .padding(.top, 4)
+            }
+
+            Button { showPairing = true } label: {
+                Text("+")
+                    .stillwaterSerif(22, color: Stillwater.Palette.biolume)
+                    .frame(width: 48, height: 48)
+                    .overlay(Circle().strokeBorder(Stillwater.Palette.biolume.opacity(0.4), lineWidth: 1))
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Let someone in")
+
+            // The wordmark (and its Settings sheet) is not in the rail, so
+            // the rail's gear presents the same SettingsView itself.
+            Button { showSettings = true } label: {
+                Image(systemName: "gearshape")
+                    .font(.system(size: 14, weight: .regular))
+                    .foregroundStyle(Stillwater.Palette.mistDim)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Settings")
+            .sheet(isPresented: $showSettings) {
+                SettingsView()
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.top, 20)
+        .padding(.bottom, 18)
+        .frame(maxWidth: .infinity)
+        .id(accentHex)
+    }
+
+    /// One rail entry: badge and name; tap opens, same menu as a row.
+    private func railEntry(_ peer: Peer) -> some View {
+        let marked = safety(for: peer).label != nil
+        let selected = peer.publicKeyData == openPeerKey
+        let unread = unreadCount(for: peer) > 0
+        return Button { onOpen?(peer) } label: {
+            VStack(spacing: 6) {
+                ContactBadge(peer: peer, size: 46)
+                    .opacity(marked ? 0.45 : 1)
+                    .overlay(alignment: .topTrailing) {
+                        if unread {
+                            Circle()
+                                .fill(Stillwater.Palette.biolume)
+                                .frame(width: 8, height: 8)
+                        }
+                    }
+                Text(displayName(for: peer))
+                    .stillwaterMono(10, trackingEm: 0.1,
+                                    color: selected ? Stillwater.Palette.foam : Stillwater.Palette.foamDim,
+                                    uppercased: false)
+                    .lineLimit(1)
+            }
+            .padding(.vertical, 10)
+            .frame(width: 80)
+            .background(
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .fill(selected ? Stillwater.Palette.biolume.opacity(0.12) : Color.clear)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .contextMenu { rowMenu(for: peer) }
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(displayName(for: peer))
+        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+        .accessibilityActions { rowAccessibilityActions(for: peer) }
     }
 
     /// One sidebar row: a tap opens the chat beside the list; the menu and
