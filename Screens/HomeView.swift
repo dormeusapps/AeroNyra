@@ -57,6 +57,11 @@ struct HomeView: View {
     /// The contact whose report flow is open (ReportFlowView).
     @State private var reportPeer: Peer?
 
+    /// The chat open beside this list (wide sidebar), by contact key; nil in
+    /// today's single-column app. That row loses Clear History / Remove
+    /// Contact, and a confirm pending for it is dropped (RowMenuGate).
+    var openPeerKey: Data? = nil
+
     /// Your local display name (Settings) — greets you on the surface line.
     @AppStorage("aeronyra.displayName") private var myName = ""
     @State private var showSettings = false
@@ -202,6 +207,14 @@ struct HomeView: View {
             Text(ChatActions.evidenceWarning(name: displayName(for: peer)))
         }
         .blockConfirmations($blockRequest, pairing: pairing)
+        .onChange(of: openPeerKey) { _, key in
+            if RowMenuGate.dropsPending(pendingKey: peerPendingClear?.publicKeyData, openKey: key) {
+                peerPendingClear = nil
+            }
+            if RowMenuGate.dropsPending(pendingKey: peerPendingRemoval?.publicKeyData, openKey: key) {
+                peerPendingRemoval = nil
+            }
+        }
         .sheet(item: $reportPeer) { peer in
             ReportFlowView(peer: peer, message: nil)
         }
@@ -299,11 +312,13 @@ struct HomeView: View {
                             // "Clear History" — the contact (and its verification
                             // state) survives; only the conversation goes. On a
                             // reported chat, the evidence warning first.
-                            Button("Clear History", role: .destructive) {
-                                if ChatActions.warnsBeforeDeleting(safety(for: peer)) {
-                                    peerPendingClear = peer
-                                } else {
-                                    clearHistory(for: peer)
+                            if RowMenuGate.allowsDestructive(rowKey: peer.publicKeyData, openKey: openPeerKey) {
+                                Button("Clear History", role: .destructive) {
+                                    if ChatActions.warnsBeforeDeleting(safety(for: peer)) {
+                                        peerPendingClear = peer
+                                    } else {
+                                        clearHistory(for: peer)
+                                    }
                                 }
                             }
                             // "Remove Contact" — peer + conversation + crypto
@@ -313,7 +328,8 @@ struct HomeView: View {
                             // session (re-pairing an enrolled contact is a
                             // no-op). Unblock first, then remove. A REPORTED
                             // chat can be removed (never unblocked anyway).
-                            if safety(for: peer) != .blocked {
+                            if safety(for: peer) != .blocked,
+                               RowMenuGate.allowsDestructive(rowKey: peer.publicKeyData, openKey: openPeerKey) {
                                 Button("Remove Contact", role: .destructive) {
                                     peerPendingRemoval = peer
                                 }
