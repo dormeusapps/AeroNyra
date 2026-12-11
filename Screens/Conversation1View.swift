@@ -239,6 +239,8 @@ struct StreamView: View {
                 if isSelecting || !mode.isReadOnly { composer }
             }
             .padding(.horizontal, 24)
+            // Rules in here run under a trailing vertical-bar inset; content stays inset.
+            .measuresTrailingBar(contentPadding: 24)
             .padding(.top, 12)
             .padding(.bottom, 24)
             // Rebuild the coloured content when the accent changes, so memoized
@@ -534,6 +536,7 @@ struct StreamView: View {
         .padding(.bottom, 16)
         .overlay(alignment: .bottom) {
             Rectangle().fill(Stillwater.Palette.biolume.opacity(0.09)).frame(height: 1)
+                .runsUnderTrailingBar()
         }
     }
 
@@ -677,6 +680,7 @@ struct StreamView: View {
         .padding(.top, 16)
         .overlay(alignment: .top) {
             Rectangle().fill(Stillwater.Palette.biolume.opacity(0.09)).frame(height: 1)
+                .runsUnderTrailingBar()
         }
         .animation(.easeOut(duration: 0.18), value: recorder.isRecording)
     }

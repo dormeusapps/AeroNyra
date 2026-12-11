@@ -246,6 +246,10 @@ struct HomeView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .id(accentHex)
             }
+            // The scroll view (and so its clip) reaches under a trailing
+            // vertical-bar inset so the rules above can run under it; the
+            // rows stay inside the safe area. No inset, no change.
+            .ignoresSafeArea(.container, edges: .trailing)
 
             // Pinned to the bottom — the peer list scrolls above it, this stays put.
             pairingEntry
@@ -253,6 +257,7 @@ struct HomeView: View {
                 .padding(.top, 14)
                 .padding(.bottom, 30)
         }
+        .measuresTrailingBar(contentPadding: 26)
     }
 
     // ─────────────────────────────────────────────────────────────
@@ -311,6 +316,7 @@ struct HomeView: View {
             // Stillwater gate: the surface pulses only when someone is near
             // (same identity-resolved set as the zones); still water when alone.
             SurfaceLine(accent: accentHex, breathing: !nearPeers.isEmpty)
+                .runsUnderTrailingBar()
         }
     }
 
@@ -326,6 +332,7 @@ struct HomeView: View {
                 Rectangle()
                     .fill(Stillwater.Palette.biolume.opacity(z.accentLine))
                     .frame(height: 1)
+                    .runsUnderTrailingBar()
             }
             .padding(.bottom, 10)
 
