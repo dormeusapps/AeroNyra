@@ -62,6 +62,16 @@ struct HomeView: View {
     /// Contact, and a confirm pending for it is dropped (RowMenuGate).
     var openPeerKey: Data? = nil
 
+    /// How the list draws. `.full` is today's Home (the compact app, and the
+    /// default). `.sidebar` is the wide layout's contact column (Duo open,
+    /// iPad): same roster, same order, same menus, only the rows look different.
+    enum Layout { case full, sidebar }
+    var layout: Layout = .full
+    /// Sidebar only: a row tap asks the caller to open that chat beside the
+    /// list (the caller sets its stack's path). `.full` rows keep today's
+    /// NavigationLink and never read this.
+    var onOpen: ((Peer) -> Void)? = nil
+
     /// Your local display name (Settings) — greets you on the surface line.
     @AppStorage("aeronyra.displayName") private var myName = ""
     @State private var showSettings = false
@@ -141,7 +151,10 @@ struct HomeView: View {
             .ignoresSafeArea()
             .allowsHitTesting(false)
 
-            fullColumn
+            switch layout {
+            case .full: fullColumn
+            case .sidebar: sidebarColumn
+            }
         }
         .background(Stillwater.Palette.abyss)
         .sheet(isPresented: $showPairing) {
@@ -361,6 +374,61 @@ struct HomeView: View {
         ForEach(ChatActions.row(safety(for: peer)), id: \.self) { action in
             Button(actionLabel(action)) { requestBlockAction(action, for: peer) }
         }
+    }
+
+    // ─────────────────────────────────────────────────────────────
+    // MARK: The wide sidebar column (layout .sidebar)
+    // ─────────────────────────────────────────────────────────────
+    private var sidebarColumn: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            wordmark
+                .padding(.leading, 10)
+            statusLine
+                .padding(.leading, 10)
+                .padding(.top, 6)
+
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 2) {
+                    // Same zones, same order (near, then dark; by name).
+                    ForEach(activeZones, id: \.title) { z in
+                        ForEach(z.peers, id: \.publicKeyData) { peer in
+                            sidebarEntry(peer, presence: z.presence)
+                        }
+                    }
+                }
+                .padding(.top, 14)
+            }
+
+            pairingEntry
+                .padding(.top, 14)
+        }
+        .padding(.horizontal, 14)
+        .padding(.top, 22)
+        .padding(.bottom, 18)
+        .id(accentHex)
+    }
+
+    /// One sidebar row: a tap opens the chat beside the list; the menu and
+    /// VoiceOver actions are the same as a Home row's. Selection is the open
+    /// chat (`openPeerKey`, which the caller derives from its stack's path).
+    private func sidebarEntry(_ peer: Peer, presence tier: Stillwater.Presence) -> some View {
+        let marked = safety(for: peer).label
+        let selected = peer.publicKeyData == openPeerKey
+        return Button { onOpen?(peer) } label: {
+            // The menu rides the inner cell, as on a Home row.
+            SidebarRow(peer: peer,
+                       name: displayName(for: peer),
+                       label: marked ?? sublabel(for: peer, tier: tier),
+                       marked: marked != nil,
+                       tier: tier,
+                       selected: selected,
+                       unread: unreadCount(for: peer),
+                       accent: accentHex)
+                .contextMenu { rowMenu(for: peer) }
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityActions { rowAccessibilityActions(for: peer) }
     }
 
     private func peerRow(_ peer: Peer, presence tier: Stillwater.Presence) -> some View {
@@ -626,6 +694,109 @@ private struct RippleRing: View {
             .opacity(expanded ? 0.0 : 0.8)
             .animation(.easeOut(duration: duration).repeatForever(autoreverses: false), value: expanded)
             .onAppear { expanded = true }
+    }
+}
+
+// A sidebar row (wide layout, Duo canvas v2): the contact's badge, name and
+// the time of the newest message the chat shows; that message as a preview
+// line; today's sub-label (or the blocked/reported label); the unread stone.
+// The preview reads the chat's own rule (ChatVisibility) from the same stored
+// settings the chat reads, so a report, the filter switch or a filter word
+// repaints it at once, and a hidden message never shows here.
+private struct SidebarRow: View {
+    let peer: Peer
+    let name: String
+    let label: String
+    let marked: Bool
+    let tier: Stillwater.Presence
+    let selected: Bool
+    let unread: Int
+    let accent: Int
+
+    @AppStorage("aeronyra.reportedMessages.v1") private var reportedMessageIDs = ""
+    @AppStorage(ContentFilter.enabledKey) private var contentFilterEnabled = true
+    @AppStorage(ContentFilter.wordsKey) private var contentFilterWords = ""
+
+    var body: some View {
+        let latest = latestShown
+        HStack(spacing: 12) {
+            ContactBadge(peer: peer, size: 42)
+                .opacity(marked ? 0.45 : 1)
+
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(name)
+                        .stillwaterSerif(19, color: marked ? Stillwater.Palette.mistDim : tier.nameColor)
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                    if let latest {
+                        Text(Self.stamp(latest.timestamp))
+                            .stillwaterMono(9, trackingEm: 0.1,
+                                            color: selected ? Stillwater.Palette.biolume : Stillwater.Palette.mist)
+                    }
+                }
+                if let latest, let preview = Self.preview(latest) {
+                    Text(preview)
+                        .stillwaterMono(10, trackingEm: 0.06, color: Stillwater.Palette.foamDim, uppercased: false)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+                Text(label)
+                    .stillwaterMono(8.5, trackingEm: 0.18,
+                                    color: marked ? Stillwater.Palette.mistDimmest : tier.labelColor)
+                    .lineLimit(1)
+            }
+
+            if unread > 0 {
+                UnreadStone(count: unread, accent: accent)
+            }
+        }
+        .padding(.vertical, 11)
+        .padding(.horizontal, 10)
+        .background(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(selected ? Stillwater.Palette.biolume.opacity(0.12) : Color.clear)
+        )
+        .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
+    /// The newest message the chat shows (ChatVisibility.latestVisible:
+    /// sorted by time, then `last(where: isVisible)`), or nil.
+    private var latestShown: Message? {
+        guard let convo = peer.conversations.first(where: { $0.kind == .direct }) else { return nil }
+        return ChatVisibility.latestVisible(convo.messages, reportedIDs: reportedMessageIDs,
+                                            filterEnabled: contentFilterEnabled,
+                                            filterWords: contentFilterWords)
+    }
+
+    /// The preview words: the text, or what kind of media it is.
+    private static func preview(_ message: Message) -> String? {
+        switch message.mediaMime {
+        case .jpeg: return "photo"
+        case .mp4: return "video"
+        case .m4a: return message.isPushToTalk ? "walkie" : "voice note"
+        case nil: return message.content.isEmpty ? nil : message.content
+        }
+    }
+
+    private static let clock: DateFormatter = {
+        let f = DateFormatter(); f.dateFormat = "HH:mm"; return f
+    }()
+    private static let weekday: DateFormatter = {
+        let f = DateFormatter(); f.setLocalizedDateFormatFromTemplate("EEE"); return f
+    }()
+    private static let dayMonth: DateFormatter = {
+        let f = DateFormatter(); f.setLocalizedDateFormatFromTemplate("d MMM"); return f
+    }()
+
+    /// Today: the clock time; yesterday; this past week: the weekday; else the date.
+    private static func stamp(_ date: Date) -> String {
+        let cal = Calendar.current
+        if cal.isDateInToday(date) { return clock.string(from: date) }
+        if cal.isDateInYesterday(date) { return "yesterday" }
+        let days = cal.dateComponents([.day], from: cal.startOfDay(for: date),
+                                      to: cal.startOfDay(for: .now)).day ?? 7
+        return days < 7 ? weekday.string(from: date) : dayMonth.string(from: date)
     }
 }
 
