@@ -72,6 +72,15 @@ struct HomeView: View {
     /// NavigationLink and never read this.
     var onOpen: ((Peer) -> Void)? = nil
 
+    /// Explicit so the wide layout can pass the three inputs above (the
+    /// synthesized memberwise init is not reachable with private state).
+    /// `HomeView()` is today's Home, unchanged.
+    init(openPeerKey: Data? = nil, layout: Layout = .full, onOpen: ((Peer) -> Void)? = nil) {
+        self.openPeerKey = openPeerKey
+        self.layout = layout
+        self.onOpen = onOpen
+    }
+
     /// Your local display name (Settings) — greets you on the surface line.
     @AppStorage("aeronyra.displayName") private var myName = ""
     @State private var showSettings = false

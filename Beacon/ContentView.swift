@@ -1907,13 +1907,50 @@ private struct ChatsRootView: View {
     @Environment(ContactRemovalRequest.self) private var removal: ContactRemovalRequest?
     @Environment(\.modelContext) private var modelContext
     @State private var path: [Peer] = []
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+
+    /// Wide = regular width AND regular height (Duo open, iPad): the contact
+    /// sidebar sits beside the chat. Anything else is today's app, unchanged.
+    /// Size classes only: no idiom or device checks.
+    private var wide: Bool {
+        horizontalSizeClass == .regular && verticalSizeClass == .regular
+    }
 
     var body: some View {
-        NavigationStack(path: $path) {
-            HomeView()
+        // STABLE TREE: the NavigationStack keeps the same position whether
+        // wide or not, and the open chat lives in its path either way. A fold
+        // or unfold only adds/removes the sidebar beside it and swaps the
+        // stack's root (Home vs an empty pane), so the pushed StreamView —
+        // and a live walkie presented from it — keeps its identity.
+        HStack(spacing: 0) {
+            if wide {
+                // Selection is DERIVED from the path (the open chat); a row
+                // tap replaces the path, exactly like the deep link below.
+                HomeView(openPeerKey: path.last?.publicKeyData,
+                         layout: .sidebar,
+                         onOpen: { peer in path = [peer] })
+                    .frame(width: 280)
+                    .overlay(alignment: .trailing) {
+                        Rectangle()
+                            .fill(Stillwater.Palette.mist.opacity(0.12))
+                            .frame(width: 1)
+                            .ignoresSafeArea()
+                    }
+            }
+            NavigationStack(path: $path) {
+                Group {
+                    if wide {
+                        // No chat open: the empty water beside the list.
+                        Stillwater.Palette.abyss.ignoresSafeArea()
+                    } else {
+                        HomeView()
+                    }
+                }
                 .navigationDestination(for: Peer.self) { peer in
                     StreamView(peer: peer)
                 }
+            }
         }
         .tint(Color.brand)
         .onChange(of: intent?.request) { _, request in
