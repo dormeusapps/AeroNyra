@@ -1951,6 +1951,9 @@ private struct ChatsRootView: View {
                     StreamView(peer: peer)
                 }
             }
+            // Tells the chat the sidebar is beside it (no back chevron,
+            // readable column). Same value that shows the sidebar.
+            .environment(\.chatSidebarShowing, wide)
         }
         .tint(Color.brand)
         .onChange(of: intent?.request) { _, request in

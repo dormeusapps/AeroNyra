@@ -159,6 +159,10 @@ struct StreamView: View {
     /// Observe the app-wide accent so the stream recolours on change.
     @AppStorage("aeronyra.accentHex") private var accentHex = Int(Stillwater.Accent.defaultHex)
 
+    /// True while the wide layout's contact sidebar is on screen beside this
+    /// chat (set by ChatsRootView); false in today's single-column app.
+    @Environment(\.chatSidebarShowing) private var chatSidebarShowing
+
     private static let timeFormatter: DateFormatter = {
         let f = DateFormatter(); f.dateFormat = "HH:mm"; return f
     }()
@@ -454,18 +458,23 @@ struct StreamView: View {
     // MARK: Header
     private var header: some View {
         HStack(spacing: 14) {
-            Button { dismiss() } label: {
-                Text("‹").stillwaterSerif(15, color: Stillwater.Palette.mistDim)
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
+            // No back chevron while the contact sidebar is on screen beside
+            // this chat (wide layout): the sidebar is the way to another chat.
+            // Gated on the sidebar being shown, never on size alone.
+            if !chatSidebarShowing {
+                Button { dismiss() } label: {
+                    Text("‹").stillwaterSerif(15, color: Stillwater.Palette.mistDim)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                // 44pt tap target without moving the glyph or its neighbors: the
+                // negative padding collapses the layout slot back to the glyph's
+                // intrinsic width, so the hit rect spills ~18pt into the body's
+                // 24pt inset on the left and grazes only the non-tappable presence
+                // circle on the right — never the title button.
+                .padding(.horizontal, -18)
             }
-            .buttonStyle(.plain)
-            // 44pt tap target without moving the glyph or its neighbors: the
-            // negative padding collapses the layout slot back to the glyph's
-            // intrinsic width, so the hit rect spills ~18pt into the body's
-            // 24pt inset on the left and grazes only the non-tappable presence
-            // circle on the right — never the title button.
-            .padding(.horizontal, -18)
 
             ZStack {
                 if tier == .near {
@@ -623,7 +632,10 @@ struct StreamView: View {
                     Color.clear.frame(height: 1).id(Self.bottomAnchor)
                 }
                 .padding(.vertical, 22)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                // Beside the sidebar the messages sit in a readable column
+                // (≤ 480 pt), centred; otherwise full width as before.
+                .frame(maxWidth: chatSidebarShowing ? 480 : .infinity, alignment: .leading)
+                .frame(maxWidth: .infinity)
             }
             .scrollDismissesKeyboard(.interactively)
             .simultaneousGesture(TapGesture().onEnded { composerFocused = false })
@@ -2774,4 +2786,11 @@ private final class SwipeBackProbe: UIViewController, UIGestureRecognizerDelegat
     func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
         (nav?.viewControllers.count ?? 0) > 1
     }
+}
+
+// MARK: - Wide layout: is the contact sidebar beside the chat?
+
+extension EnvironmentValues {
+    /// Set by ChatsRootView while the contact sidebar is shown; default false.
+    @Entry var chatSidebarShowing: Bool = false
 }
